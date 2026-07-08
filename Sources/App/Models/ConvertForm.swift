@@ -15,4 +15,5 @@ struct ConvertForm: Decodable {
     let depth: String?
     let period: String?
     let vergence: String?
+    let strip: String?
 }

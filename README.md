@@ -15,6 +15,7 @@ Access stereo2spatial at http://localhost:8080.
 - `UPLOAD_SECRET` - Require Bearer token for uploads (disables web UI)
 - `PRIORITY_SECRET` - Bearer token for priority queue access
 - `MAX_UPLOAD_SIZE` - Max file size in bytes (default: 50MB)
+- `DOWNLOAD_ALLOWED_HOSTS` - Comma-separated hosts the server may fetch images from Empty (default) disables remote URL fetching.
 
 ## API
 
@@ -51,6 +52,7 @@ curl "http://localhost:8080/convert?url=https://example.com/stereo.jpg" \
 - `depth` (rgbd polarity: `auto`, `near-white`, `far-white` - default `auto`)
 - `vergence` (autostereogram viewing method: `divergent`, `cross` - default `divergent`)
 - `period` (autostereogram pattern period in px: `auto`, >= 0 - default `auto`)
+- `strip` (`1` to remove non-spatial metadata - default `0`)
 
 ## Requirements
 

@@ -101,6 +101,13 @@
                 </div>
                 <div class="control-row">
                     <div class="control-label">
+                        <label for="strip">Strip metadata</label>
+                        <div class="label-description">Remove non-spatial metadata from the output.</div>
+                    </div>
+                    <input type="checkbox" id="strip">
+                </div>
+                <div class="control-row">
+                    <div class="control-label">
                         <label for="baseline">Baseline</label>
                         <div class="label-description">Distance between the centers of the two cameras, in millimeters.</div>
                     </div>
@@ -166,6 +173,7 @@
                     <li>depth (rgbd polarity: auto, near-white, far-white - default auto)</li>
                     <li>vergence (autostereogram viewing method: divergent, cross - default divergent)</li>
                     <li>period (autostereogram pattern period in px: auto, &gt;= 0 - default auto)</li>
+                    <li>strip (1 to remove non-spatial metadata - default 0)</li>
                 </ul>
             </div>
         </details>
@@ -593,6 +601,7 @@
                 if (fovValue) formData.append('fov', fovValue);
                 if (disparityValue) formData.append('disparity', disparityValue);
                 if (document.getElementById('half').checked) formData.append('half', '1');
+                if (document.getElementById('strip').checked) formData.append('strip', '1');
                 if (isAnaglyph) {
                     formData.append('colors', document.getElementById('anaglyphVariant').value);
                     formData.append('greyscale', document.getElementById('greyscale').checked ? '1' : '0');

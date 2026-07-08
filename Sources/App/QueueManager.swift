@@ -18,9 +18,18 @@ actor QueueManager {
         let baseline: Double?
         let fov: Double?
         let disparity: Double
+        let stripMetadata: Bool
         let continuation: CheckedContinuation<Data, Error>
         let queuedAt: Date
     }
+
+    enum QueueError: Error {
+        /// The queue is at capacity; the caller should retry later (HTTP 503).
+        case queueFull
+    }
+
+    /// Cap on requests waiting in the queue; bounds in-memory buffered image data.
+    private let maxQueueDepth = 20
 
     private var queue: [QueueItem] = []
     private var isProcessing = false
@@ -40,9 +49,17 @@ actor QueueManager {
         baseline: Double?,
         fov: Double?,
         disparity: Double,
+        stripMetadata: Bool = false,
         isPriority: Bool
     ) async throws -> Data {
         return try await withCheckedThrowingContinuation { continuation in
+            // Bound the queue so a flood of uploads can't pile unbounded image
+            // data into memory while requests wait their turn.
+            guard queue.count < maxQueueDepth else {
+                continuation.resume(throwing: QueueError.queueFull)
+                return
+            }
+
             let item = QueueItem(
                 id: UUID(),
                 isPriority: isPriority,
@@ -59,6 +76,7 @@ actor QueueManager {
                 baseline: baseline,
                 fov: fov,
                 disparity: disparity,
+                stripMetadata: stripMetadata,
                 continuation: continuation,
                 queuedAt: Date()
             )
@@ -155,7 +173,8 @@ actor QueueManager {
                 outputImageURL: outputURL,
                 baselineInMillimeters: finalBaseline,
                 horizontalFOV: finalFOV,
-                disparityAdjustment: item.disparity
+                disparityAdjustment: item.disparity,
+                stripMetadata: item.stripMetadata
             )
 
             try converter.convert()

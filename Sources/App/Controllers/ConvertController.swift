@@ -13,20 +13,21 @@ struct ConvertController {
     }
     
     @Sendable func convert(request: Request, context: AppRequestContext) async throws -> Response {
-        // Check authentication
+        // Check authentication. Secrets are compared in constant time so the
+        // token can't be recovered a byte at a time via response timing.
         let authHeader = request.headers[.authorization]
-        var isPriority = false
-        
+
+        func matches(_ secret: String) -> Bool {
+            guard let authHeader else { return false }
+            return ConstantTime.equals(authHeader, "Bearer \(secret)")
+        }
+
+        let isPriority = appConfig.prioritySecret.map(matches) ?? false
+
         if let uploadSecret = appConfig.uploadSecret {
-            guard authHeader == "Bearer \(uploadSecret)" || 
-                  (appConfig.prioritySecret != nil && authHeader == "Bearer \(appConfig.prioritySecret!)") else {
+            guard matches(uploadSecret) || isPriority else {
                 throw HTTPError(.unauthorized, message: "invalid or missing authorization")
             }
-        }
-        
-        if let prioritySecret = appConfig.prioritySecret,
-           authHeader == "Bearer \(prioritySecret)" {
-            isPriority = true
         }
         
         // Parse query parameters
@@ -56,6 +57,8 @@ struct ConvertController {
         if let greyscaleString = request.uri.queryParameters[values: "greyscale"].first {
             greyscale = Self.parseBool(String(greyscaleString))
         }
+        // Strip EXIF/GPS/etc. metadata from the output HEIC
+        var stripMetadata = Self.parseBool(request.uri.queryParameters[values: "strip"].first.map(String.init))
 
         // RGB-D depth polarity (which grey level is near) and autostereogram options
         var depthPolarity = request.uri.queryParameters[values: "depth"].first
@@ -137,6 +140,9 @@ struct ConvertController {
             if let greyscaleStr = form.greyscale {
                 greyscale = Self.parseBool(greyscaleStr)
             }
+            if let stripStr = form.strip {
+                stripMetadata = Self.parseBool(stripStr)
+            }
             if let colorsStr = form.colors, let parsed = StereoSplitter.AnaglyphVariant(rawValue: colorsStr) {
                 anaglyphColors = parsed
             }
@@ -154,10 +160,10 @@ struct ConvertController {
             }
         } else if let urlString = request.uri.queryParameters[values: "url"].first,
            let url = URL(string: String(urlString)) {
-            // Handle URL parameter
+            // Handle URL parameter. Only allowlisted hosts can be fetched.
+            let downloader = BoundedURLDownloader(maxBytes: appConfig.maxUploadSize, allowedHosts: appConfig.allowedDownloadHosts)
             do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                leftData = data
+                leftData = try await downloader.download(from: url)
                 filename = url.lastPathComponent
             } catch {
                 throw HTTPError(.badRequest, message: "failed to download image from url")
@@ -166,12 +172,11 @@ struct ConvertController {
                   let rightUrlString = request.uri.queryParameters[values: "rightUrl"].first,
                   let leftUrl = URL(string: String(leftUrlString)),
                   let rightUrl = URL(string: String(rightUrlString)) {
-            // Handle left/right URL parameters
+            // Handle left/right URL parameters. Only allowlisted hosts can be fetched.
+            let downloader = BoundedURLDownloader(maxBytes: appConfig.maxUploadSize, allowedHosts: appConfig.allowedDownloadHosts)
             do {
-                let (left, _) = try await URLSession.shared.data(from: leftUrl)
-                let (right, _) = try await URLSession.shared.data(from: rightUrl)
-                leftData = left
-                rightData = right
+                leftData = try await downloader.download(from: leftUrl)
+                rightData = try await downloader.download(from: rightUrl)
             } catch {
                 throw HTTPError(.badRequest, message: "failed to download images from urls")
             }
@@ -179,6 +184,16 @@ struct ConvertController {
             throw HTTPError(.badRequest, message: "invalid request")
         }
         
+        // Reject decompression bombs before they reach the pixel-buffer stage.
+        do {
+            try ImageLimits.ensureWithinLimit(leftData)
+            if let rightData {
+                try ImageLimits.ensureWithinLimit(rightData)
+            }
+        } catch {
+            throw HTTPError(.contentTooLarge, message: "image dimensions exceed limit")
+        }
+
         // Process the image
         do {
             let spatialData = try await queueManager.enqueue(
@@ -195,6 +210,7 @@ struct ConvertController {
                 baseline: baseline,
                 fov: fov,
                 disparity: disparity,
+                stripMetadata: stripMetadata,
                 isPriority: isPriority
             )
             
@@ -206,8 +222,12 @@ struct ConvertController {
                 ],
                 body: .init(byteBuffer: ByteBuffer(data: spatialData))
             )
+        } catch is QueueManager.QueueError {
+            throw HTTPError(.serviceUnavailable, message: "server busy, try again later")
         } catch {
-            throw HTTPError(.internalServerError, message: "Conversion failed: \(error.localizedDescription)")
+            // The full error is logged by the queue; don't leak internals to the client.
+            context.logger.error("conversion failed: \(error)")
+            throw HTTPError(.internalServerError, message: "conversion failed")
         }
     }
 

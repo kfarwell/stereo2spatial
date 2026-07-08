@@ -18,6 +18,9 @@ final class SpatialPhotoConverter {
     let baselineInMillimeters: Double
     let horizontalFOV: Double
     let disparityAdjustment: Double
+    /// When true, drop EXIF/GPS/IPTC/maker-note metadata carried over from the
+    /// source images (the spatial group and camera metadata are always kept).
+    let stripMetadata: Bool
 
     init(
         leftImageURL: URL,
@@ -25,7 +28,8 @@ final class SpatialPhotoConverter {
         outputImageURL: URL,
         baselineInMillimeters: Double,
         horizontalFOV: Double,
-        disparityAdjustment: Double
+        disparityAdjustment: Double,
+        stripMetadata: Bool = false
     ) {
         self.leftImageURL = leftImageURL
         self.rightImageURL = rightImageURL
@@ -33,6 +37,22 @@ final class SpatialPhotoConverter {
         self.baselineInMillimeters = baselineInMillimeters
         self.horizontalFOV = horizontalFOV
         self.disparityAdjustment = disparityAdjustment
+        self.stripMetadata = stripMetadata
+    }
+
+    /// Metadata dictionaries removed from the output when `stripMetadata` is set.
+    /// Setting a key to `kCFNull` in the destination properties drops that
+    /// dictionary; image orientation (a top-level property) is preserved.
+    static var strippedMetadataKeys: [CFString] {
+        [
+            kCGImagePropertyExifDictionary,
+            kCGImagePropertyExifAuxDictionary,
+            kCGImagePropertyGPSDictionary,
+            kCGImagePropertyIPTCDictionary,
+            kCGImagePropertyMakerAppleDictionary,
+            // Holds camera Make/Model (and orientation, which is re-applied below).
+            kCGImagePropertyTIFFDictionary
+        ]
     }
 
     /// A 3x3 identity rotation matrix.
@@ -52,6 +72,8 @@ final class SpatialPhotoConverter {
         let primaryImageIndex: Int
         let width: Int
         let height: Int
+        /// Source orientation (EXIF/TIFF tag 0x0112), preserved when metadata is stripped.
+        let orientation: Int?
 
         init(url: URL) throws {
 
@@ -71,6 +93,7 @@ final class SpatialPhotoConverter {
             }
             self.width = width
             self.height = height
+            self.orientation = properties[kCGImagePropertyOrientation] as? Int
 
         }
 
@@ -161,18 +184,34 @@ final class SpatialPhotoConverter {
         let encodedDisparityAdjustment = Int(disparityAdjustment * 1e4)
 
         // Create property dictionaries.
-        let leftProperties = propertiesDictionary(
+        var leftProperties = propertiesDictionary(
             isLeft: true,
             encodedDisparityAdjustment: encodedDisparityAdjustment,
             position: leftPosition,
             intrinsics: intrinsics
         )
-        let rightProperties = propertiesDictionary(
+        var rightProperties = propertiesDictionary(
             isLeft: false,
             encodedDisparityAdjustment: encodedDisparityAdjustment,
             position: rightPosition,
             intrinsics: intrinsics
         )
+
+        // Drop unnecessary source metadata (EXIF/GPS/Make/Model/etc.) from the
+        // output when requested, but keep orientation (which lives in the TIFF
+        // dictionary) by re-applying it as a top-level property.
+        if stripMetadata {
+            for key in Self.strippedMetadataKeys {
+                leftProperties[key] = kCFNull
+                rightProperties[key] = kCFNull
+            }
+            if let orientation = leftImage.orientation {
+                leftProperties[kCGImagePropertyOrientation] = orientation
+            }
+            if let orientation = rightImage.orientation {
+                rightProperties[kCGImagePropertyOrientation] = orientation
+            }
+        }
 
         // Create a HEIC image destination at the provided output URL.
         let destinationProperties: [CFString: Any] = [kCGImagePropertyPrimaryImage: 0]

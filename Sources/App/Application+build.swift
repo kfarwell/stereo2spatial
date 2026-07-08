@@ -14,12 +14,21 @@ struct AppConfig {
     let uploadSecret: String?
     let prioritySecret: String?
     let maxUploadSize: Int
-    
+    /// Hosts the server may fetch images from (`DOWNLOAD_ALLOWED_HOSTS`,
+    /// comma-separated). Empty (the default) disables remote URL fetching.
+    let allowedDownloadHosts: Set<String>
+
     init() {
         let env = Environment()
         self.uploadSecret = env.get("UPLOAD_SECRET")
         self.prioritySecret = env.get("PRIORITY_SECRET")
         self.maxUploadSize = Int(env.get("MAX_UPLOAD_SIZE") ?? "") ?? 52428800
+        self.allowedDownloadHosts = Set(
+            (env.get("DOWNLOAD_ALLOWED_HOSTS") ?? "")
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                .filter { !$0.isEmpty }
+        )
     }
 }
 

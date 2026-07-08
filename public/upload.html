@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>stereo2spatial</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>stereo2spatial</h1>
+        
+        <form id="convertForm">
+            <div class="upload-area" id="uploadArea">
+                <p>Drop/select a stereo image or left/right pair</p>
+                <input type="file" id="fileInput" multiple accept="image/bmp, image/gif, image/heic, image/jpeg, image/png, image/tiff, image/vnd.adobe.photoshop, image/x-cursor, image/x-jps, image/x-portable-arbitrarymap, image/x-portable-bitmap, image/x-portable-greymap, image/x-portable-pixmap, image/x-tga, .mpo, .jps, .pns, .heic, .gif">
+            </div>
+            
+            <div class="controls">
+                <div class="control-row-stack">
+                    <div class="control-row">
+                        <div class="control-label">
+                            <label for="type">Format</label>
+                        </div>
+                        <select id="type">
+                            <option value="">Auto (SBS/MPO/JPS/PNS/VR/LIF/GIF/HEIC)</option>
+                            <option value="lr">Left-Right</option>
+                            <option value="rl">Right-Left</option>
+                            <option value="ba">Below-Above</option>
+                            <option value="ab">Above-Below</option>
+                            <option value="anaglyph">Anaglyph 3D</option>
+                            <option value="rgbd">RGB-D</option>
+                            <option value="autostereogram">Autostereogram (experimental)</option>
+                            <option value="pair">Stereo Pair (separate files)</option>
+                        </select>
+                    </div>
+                    <div class="label-description" id="typeDescription"></div>
+                </div>
+                <div class="control-row" id="anaglyphVariantRow" style="display: none;">
+                    <div class="control-label">
+                        <label for="anaglyphVariant">Anaglyph type</label>
+                    </div>
+                    <select id="anaglyphVariant">
+                        <option value="red-cyan">Red-Cyan (default)</option>
+                        <option value="red-green">Red-Green</option>
+                        <option value="red-blue">Red-Blue</option>
+                        <option value="green-magenta">Green-Magenta (Trioscopic)</option>
+                        <option value="amber-blue">Amber-Blue (ColorCode 3-D)</option>
+                    </select>
+                </div>
+                <div class="control-row" id="anaglyphGreyscaleRow" style="display: none;">
+                    <div class="control-label">
+                        <label for="greyscale">Greyscale</label>
+                    </div>
+                    <input type="checkbox" id="greyscale" checked>
+                </div>
+                <div class="control-row" id="rgbdDepthRow" style="display: none;">
+                    <div class="control-label">
+                        <label for="depth">Depth polarity</label>
+                    </div>
+                    <select id="depth">
+                        <option value="auto">Auto (default)</option>
+                        <option value="near-white">White is near</option>
+                        <option value="far-white">Black is near</option>
+                    </select>
+                </div>
+                <div class="control-row" id="autostereogramVergenceRow" style="display: none;">
+                    <div class="control-label">
+                        <label for="vergence">Viewing method</label>
+                    </div>
+                    <select id="vergence">
+                        <option value="divergent">Wall-eyed (default)</option>
+                        <option value="cross">Cross-eyed</option>
+                    </select>
+                </div>
+                <div class="control-row-stack" id="autostereogramPeriodRow" style="display: none;">
+                    <div class="control-row">
+                        <div class="control-label">
+                            <label for="period">Pattern period</label>
+                        </div>
+                        <div class="period-inputs">
+                            <input type="range" id="periodSlider" min="8" max="400" step="1">
+                            <input type="number" id="period" placeholder="auto" min="8" step="1">
+                        </div>
+                    </div>
+                    <div id="periodPreviewWrap" style="display: none;">
+                        <canvas id="periodPreview"></canvas>
+                        <div class="period-match">
+                            <span class="period-match-label">Alignment</span>
+                            <div class="period-meter"><div id="periodMatchBar"></div></div>
+                        </div>
+                    </div>
+                </div>
+                <hr />
+                <div class="control-row">
+                    <div class="control-label">
+                        <label for="half">Half resolution</label>
+                        <div class="label-description">Each eye is stored squeezed at half width (SBS) or half height (OU).</div>
+                    </div>
+                    <input type="checkbox" id="half">
+                </div>
+                <div class="control-row">
+                    <div class="control-label">
+                        <label for="baseline">Baseline</label>
+                        <div class="label-description">Distance between the centers of the two cameras, in millimeters.</div>
+                    </div>
+                    <input type="number" id="baseline" placeholder="64" min="0" step="any">
+                </div>
+                <div class="control-row">
+                    <div class="control-label">
+                        <label for="fov">FOV</label>
+                        <div class="label-description">Horizontal field of view of each camera, in degrees.</div>
+                    </div>
+                    <input type="number" id="fov" placeholder="90" min="1" max="179" step="any">
+                </div>
+                <div class="control-row">
+                    <div class="control-label">
+                        <label for="disparity">Disparity adjustment</label>
+                        <div class="label-description">Horizontal presentation adjustment to apply, as a fraction of the image width.</div>
+                    </div>
+                    <input type="number" id="disparity" placeholder="0.02" min="-1" max="1" step="any">
+                </div>
+            </div>
+            
+            <button type="submit" id="convertBtn" disabled>Convert to spatial HEIC</button>
+        </form>
+        
+        <div id="errorMessage"></div>
+        
+        <div id="result" style="display: none;">
+            <img id="resultImage" controls><br />
+            <button id="downloadBtn">Download</button>
+        </div>
+        
+        <details id="api-docs">
+            <summary>API</summary>
+            <div class="api-content">
+                <h3>Stereo file</h3>
+                <pre><code class="api-url">curl -X POST "http://localhost:8080/convert" \
+     -F "stereo=@stereo.jpg" \
+     -o spatial.heic</code></pre>
+                
+                <h3>Left/right files</h3>
+                <pre><code class="api-url">curl -X POST "http://localhost:8080/convert" \
+     -F "left=@left.jpg" \
+     -F "right=@right.jpg" \
+     -o spatial.heic</code></pre>
+                
+                <h3>Stereo URL</h3>
+                <pre><code class="api-url">curl "http://localhost:8080/convert?url=https://example.com/stereo.jpg" \
+     -o spatial.heic</code></pre>
+                
+                <h3>Left/right URLs</h3>
+                <pre><code class="api-url">curl "http://localhost:8080/convert?leftUrl=https://example.com/left.jpg&rightUrl=https://example.com/right.jpg" \
+     -o spatial.heic</code></pre>
+                
+                <h3>Optional parameters</h3>
+                <ul>
+                    <li>type (lr, rl, ba, ab, anaglyph, rgbd, autostereogram)</li>
+                    <li>baseline (&gt;= 0)</li>
+                    <li>fov (&gt; 0, &lt; 180)</li>
+                    <li>disparity (&gt;= -1, &lt;= 1)</li>
+                    <li>half (1 to upscale half-resolution SBS/OU - default 0)</li>
+                    <li>colors (anaglyph: red-cyan, red-green, red-blue, green-magenta, amber-blue - default red-cyan)</li>
+                    <li>greyscale (0 to keep anaglyph eyes' filtered channels in color - default 1)</li>
+                    <li>depth (rgbd polarity: auto, near-white, far-white - default auto)</li>
+                    <li>vergence (autostereogram viewing method: divergent, cross - default divergent)</li>
+                    <li>period (autostereogram pattern period in px: auto, &gt;= 0 - default auto)</li>
+                </ul>
+            </div>
+        </details>
+        
+        <footer>
+            <a href="https://github.com/kfarwell/stereo2spatial" target="_blank">Source code</a>
+        </footer>
+    </div>
+    
+    <script>
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const convertBtn = document.getElementById('convertBtn');
+        const errorMessage = document.getElementById('errorMessage');
+        const result = document.getElementById('result');
+        const resultImage = document.getElementById('resultImage');
+        const downloadBtn = document.getElementById('downloadBtn');
+        
+        let selectedFiles = [];
+        let swapped = false;
+        
+        uploadArea.addEventListener('click', () => fileInput.click());
+
+        // ---- Autostereogram pattern-period tuner ----
+        // Renders a live "shift by the period and difference" overlay: at the
+        // correct period the repeating background cancels to near-black and the
+        // hidden shape stands out, so the user can see when they've found it.
+        const periodSlider = document.getElementById('periodSlider');
+        const periodInput = document.getElementById('period');
+        const periodPreview = document.getElementById('periodPreview');
+        const periodPreviewWrap = document.getElementById('periodPreviewWrap');
+        const periodMatchBar = document.getElementById('periodMatchBar');
+        let astrState = null;   // { gray, pw, ph, scale, minMAD, maxMAD, autoBest }
+        let astrFile = null;    // the file astrState was built from
+
+        function astrMAD(gray, pw, ph, shift) {
+            if (shift < 1 || shift >= pw) return Infinity;
+            let total = 0, count = 0;
+            for (let y = 0; y < ph; y++) {
+                const row = y * pw;
+                for (let x = shift; x < pw; x++) {
+                    total += Math.abs(gray[row + x] - gray[row + x - shift]);
+                    count++;
+                }
+            }
+            return count ? total / count : Infinity;
+        }
+
+        function renderPeriodPreview(periodOrig) {
+            if (!astrState) return;
+            const { gray, pw, ph, scale, minMAD, maxMAD } = astrState;
+            const shift = Math.round(periodOrig * scale);
+            const ctx = periodPreview.getContext('2d');
+            const out = ctx.createImageData(pw, ph);
+            const gain = 3;
+            for (let y = 0; y < ph; y++) {
+                const row = y * pw;
+                for (let x = 0; x < pw; x++) {
+                    let v = 0;
+                    if (shift >= 1) {
+                        // Difference to the neighbor one period away, bidirectionally
+                        // so both edges are covered instead of leaving a blank band
+                        if (x >= shift) v = Math.abs(gray[row + x] - gray[row + x - shift]);
+                        else if (x + shift < pw) v = Math.abs(gray[row + x] - gray[row + x + shift]);
+                        v = Math.min(255, v * gain);
+                    }
+                    const i = (row + x) * 4;
+                    out.data[i] = out.data[i + 1] = out.data[i + 2] = v;
+                    out.data[i + 3] = 255;
+                }
+            }
+            ctx.putImageData(out, 0, 0);
+            const mad = astrMAD(gray, pw, ph, shift);
+            let score = 0;
+            if (isFinite(mad) && maxMAD > minMAD) score = (maxMAD - mad) / (maxMAD - minMAD);
+            score = Math.max(0, Math.min(1, score));
+            periodMatchBar.style.width = (score * 100).toFixed(0) + '%';
+        }
+
+        function setupAutostereogramPreview(file) {
+            const img = new Image();
+            img.onload = () => {
+                const origW = img.naturalWidth;
+                const scale = Math.min(1, 640 / origW);
+                const pw = Math.max(8, Math.round(origW * scale));
+                const ph = Math.max(4, Math.round(img.naturalHeight * scale));
+                const c = document.createElement('canvas');
+                c.width = pw; c.height = ph;
+                const cctx = c.getContext('2d', { willReadFrequently: true });
+                cctx.drawImage(img, 0, 0, pw, ph);
+                const data = cctx.getImageData(0, 0, pw, ph).data;
+                const gray = new Float32Array(pw * ph);
+                for (let i = 0; i < pw * ph; i++) {
+                    gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+                }
+                const minP = Math.max(8, Math.round(origW / 40));
+                const maxP = Math.max(minP + 1, Math.round(origW / 3));
+                const step = Math.max(1, Math.round((maxP - minP) / 300));
+                let bestP = minP, bestMAD = Infinity, minMAD = Infinity, maxMAD = 0;
+                for (let p = minP; p <= maxP; p += step) {
+                    const mad = astrMAD(gray, pw, ph, Math.round(p * scale));
+                    if (mad < bestMAD) { bestMAD = mad; bestP = p; }
+                    if (mad < minMAD) minMAD = mad;
+                    if (isFinite(mad) && mad > maxMAD) maxMAD = mad;
+                }
+                astrState = { gray, pw, ph, scale, minMAD, maxMAD, autoBest: bestP };
+                periodSlider.min = minP;
+                periodSlider.max = maxP;
+                periodSlider.value = periodInput.value || bestP;
+                periodPreview.width = pw;
+                periodPreview.height = ph;
+                periodPreviewWrap.style.display = '';
+                renderPeriodPreview(parseInt(periodSlider.value));
+                URL.revokeObjectURL(img.src);
+            };
+            img.onerror = () => { periodPreviewWrap.style.display = 'none'; astrState = null; astrFile = null; };
+            img.src = URL.createObjectURL(file);
+        }
+
+        function refreshAutostereogramPreview() {
+            const isAstr = document.getElementById('type').value === 'autostereogram';
+            if (isAstr && selectedFiles.length >= 1) {
+                if (astrFile !== selectedFiles[0]) {
+                    astrFile = selectedFiles[0];
+                    setupAutostereogramPreview(selectedFiles[0]);
+                }
+            } else {
+                periodPreviewWrap.style.display = 'none';
+                astrState = null;
+                astrFile = null;
+            }
+        }
+
+        periodSlider.addEventListener('input', () => {
+            periodInput.value = periodSlider.value;
+            renderPeriodPreview(parseInt(periodSlider.value));
+        });
+        periodInput.addEventListener('input', () => {
+            if (periodInput.value) {
+                const v = parseInt(periodInput.value);
+                if (!isNaN(v)) { periodSlider.value = v; renderPeriodPreview(v); }
+            } else if (astrState) {
+                periodSlider.value = astrState.autoBest;
+                renderPeriodPreview(astrState.autoBest);
+            }
+        });
+
+        const TYPE_DESCRIPTIONS = {
+            '': 'Auto-detects <strong>MPO</strong> (JPEG Multi-Picture Format, e.g. Nintendo 3DS), <strong>JPS</strong> (JPEG Stereo), <strong>PNS</strong> (PNG Stereo), <strong>VR Photo</strong> (.vr.jpg, e.g. Google Cardboard Camera), <strong>LIF</strong> (Leia Image Format), <strong>GIF Wigglegram</strong> (first frame left, middle frame right), existing <strong>Spatial HEIC</strong> images (to adjust parameters), or falls back to <strong>side-by-side</strong> (Left-Right in any file format, e.g. SteamVR screenshots).',
+            'lr': 'Side-by-side image with the left eye on the left and the right eye on the right.',
+            'rl': 'Side-by-side image with the right eye on the left and the left eye on the right.',
+            'ba': 'Over-under image with the right eye on top and the left eye on the bottom.',
+            'ab': 'Over-under image with the left eye on top and the right eye on the bottom.',
+            'anaglyph': 'Per-eye images overlaid in different colors, for viewing with colored glasses. A stereo pair is separated back out.',
+            'rgbd': 'Color image plus depth map (e.g. Microsoft Kinect). Side-by-side in a single image (left color, right depth), or as separate files (first color, second depth). A stereo pair is synthesized from the depth map.',
+            'autostereogram': 'Per-eye images hidden in a repeating pattern (e.g. Magic Eye), for viewing wall-eyed or cross-eyed. Depth is recovered and a stereo pair is synthesized.',
+            'pair': 'Upload separate left and right eye images (any file format).'
+        };
+
+        function updateTypeControls() {
+            const value = document.getElementById('type').value;
+            const description = document.getElementById('typeDescription');
+            const text = TYPE_DESCRIPTIONS[value] ?? '';
+            description.innerHTML = text;
+            description.style.display = text ? '' : 'none';
+            const showAnaglyph = value === 'anaglyph' ? '' : 'none';
+            document.getElementById('anaglyphVariantRow').style.display = showAnaglyph;
+            document.getElementById('anaglyphGreyscaleRow').style.display = showAnaglyph;
+            document.getElementById('rgbdDepthRow').style.display = value === 'rgbd' ? '' : 'none';
+            const showAutostereogram = value === 'autostereogram' ? '' : 'none';
+            document.getElementById('autostereogramVergenceRow').style.display = showAutostereogram;
+            document.getElementById('autostereogramPeriodRow').style.display = showAutostereogram;
+            refreshAutostereogramPreview();
+        }
+        document.getElementById('type').addEventListener('change', updateTypeControls);
+        updateTypeControls();
+        
+        // Allow dropping files anywhere on page
+        document.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+        
+        document.addEventListener('dragleave', (e) => {
+            // Only remove dragover class when leaving the document entirely
+            if (e.clientX === 0 && e.clientY === 0) {
+                uploadArea.classList.remove('dragover');
+            }
+        });
+        
+        document.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileSelect(Array.from(files));
+            }
+        });
+        
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(Array.from(e.target.files).slice(0, 2));
+            }
+        });
+        
+        function handleFileSelect(files, preserveSwapped = false) {
+            // If we already have one file and user adds another, keep both
+            if (selectedFiles.length === 1 && files.length === 1) {
+                selectedFiles = [...selectedFiles, ...files];
+            } else {
+                selectedFiles = files;
+            }
+            if (!preserveSwapped) {
+                swapped = false;
+            }
+            
+            if (selectedFiles.length === 2) {
+                // Two files uploaded - show side by side with swap button
+                const typeSelect = document.getElementById('type');
+                typeSelect.value = 'pair';
+                updateTypeControls();
+                
+                Promise.all(selectedFiles.map(file => {
+                    return new Promise((resolve) => {
+                        const reader = new FileReader();
+                        reader.onload = (e) => resolve({ url: e.target.result, name: file.name });
+                        reader.readAsDataURL(file);
+                    });
+                })).then(results => {
+                    uploadArea.innerHTML = `
+                        <div class="file-pair-preview">
+                            <div class="file-preview">
+                                <div class="image-wrapper">
+                                    <button type="button" class="remove-btn" data-index="0">×</button>
+                                    <img src="${results[0].url}" class="preview-thumbnail">
+                                </div>
+                                <p>${results[0].name}</p>
+                            </div>
+                            <button type="button" class="swap-btn">↔</button>
+                            <div class="file-preview">
+                                <div class="image-wrapper">
+                                    <button type="button" class="remove-btn" data-index="1">×</button>
+                                    <img src="${results[1].url}" class="preview-thumbnail">
+                                </div>
+                                <p>${results[1].name}</p>
+                            </div>
+                        </div>
+                    `;
+                    // Re-attach event handlers after innerHTML update
+                    uploadArea.querySelector('.swap-btn').addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        swapFiles();
+                    });
+                    uploadArea.querySelectorAll('.remove-btn').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const index = parseInt(btn.dataset.index);
+                            removeFile(index);
+                        });
+                    });
+                });
+            } else {
+                // Single file uploaded
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    uploadArea.innerHTML = `
+                        <div class="single-file-preview">
+                            <div class="image-wrapper">
+                                <button type="button" class="remove-btn" data-index="0">×</button>
+                                <img src="${e.target.result}" class="preview-thumbnail">
+                            </div>
+                            <p style="margin-bottom: 0;">${selectedFiles[0].name}</p>
+                        </div>
+                    `;
+                    // Re-attach remove handler after innerHTML update
+                    uploadArea.querySelector('.remove-btn').addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        removeFile(0);
+                    });
+                };
+                reader.readAsDataURL(selectedFiles[0]);
+            }
+            
+            updateConvertButton();
+            errorMessage.textContent = '';
+        }
+        
+        window.swapFiles = function() {
+            if (selectedFiles.length === 2) {
+                // Animate the swap
+                const filePreviews = uploadArea.querySelectorAll('.file-preview');
+                if (filePreviews.length === 2) {
+                    // Just get the container, no padding changes needed
+                    const container = uploadArea.querySelector('.file-pair-preview');
+                    
+                    // Calculate the distance to swap
+                    const rect1 = filePreviews[0].getBoundingClientRect();
+                    const rect2 = filePreviews[1].getBoundingClientRect();
+                    const distance = rect2.left - rect1.left;
+                    
+                    // Apply transform with transition
+                    filePreviews[0].style.transition = 'transform 0.3s ease-in-out';
+                    filePreviews[1].style.transition = 'transform 0.3s ease-in-out';
+                    filePreviews[0].style.transform = `translateX(${distance}px)`;
+                    filePreviews[1].style.transform = `translateX(${-distance}px)`;
+                    
+                    // After animation completes, swap the files
+                    setTimeout(() => {
+                        swapped = !swapped;
+                        selectedFiles = [selectedFiles[1], selectedFiles[0]];
+                        handleFileSelect(selectedFiles, true);
+                    }, 300);
+                }
+            }
+        }
+        
+        function removeFile(index) {
+            if (selectedFiles.length === 2) {
+                // If removing from pair, keep the other file
+                const fileToKeep = selectedFiles[1 - index];
+                selectedFiles = [fileToKeep];
+                document.getElementById('type').value = ''; // Reset to auto
+                updateTypeControls();
+                // Manually render single file instead of calling handleFileSelect
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    uploadArea.innerHTML = `
+                        <div class="single-file-preview">
+                            <div class="image-wrapper">
+                                <button type="button" class="remove-btn" data-index="0">×</button>
+                                <img src="${e.target.result}" class="preview-thumbnail">
+                            </div>
+                            <p style="margin-bottom: 0;">${fileToKeep.name}</p>
+                        </div>
+                    `;
+                    // Re-attach remove handler after innerHTML update
+                    uploadArea.querySelector('.remove-btn').addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        removeFile(0);
+                    });
+                };
+                reader.readAsDataURL(fileToKeep);
+                updateConvertButton();
+            } else {
+                // If single file, clear everything
+                selectedFiles = [];
+                uploadArea.innerHTML = '<p>Drop/select a stereo image or left/right pair</p>';
+                updateConvertButton();
+            }
+        }
+        
+        function updateConvertButton() {
+            const typeValue = document.getElementById('type').value;
+            if (typeValue === 'pair') {
+                convertBtn.disabled = selectedFiles.length !== 2;
+            } else {
+                convertBtn.disabled = selectedFiles.length === 0;
+            }
+            refreshAutostereogramPreview();
+        }
+        
+        document.getElementById('type').addEventListener('change', (e) => {
+            if (e.target.value !== 'pair' && e.target.value !== 'rgbd' && selectedFiles.length === 2) {
+                // Remove first file when changing from pair mode (keep the second);
+                // rgbd keeps both files (color + depth)
+                selectedFiles = [selectedFiles[1]];
+                // Display single file directly instead of calling handleFileSelect
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    uploadArea.innerHTML = `
+                        <div class="single-file-preview">
+                            <div class="image-wrapper">
+                                <button type="button" class="remove-btn" data-index="0">×</button>
+                                <img src="${e.target.result}" class="preview-thumbnail">
+                            </div>
+                            <p style="margin-bottom: 0;">${selectedFiles[0].name}</p>
+                        </div>
+                    `;
+                    // Re-attach remove handler after innerHTML update
+                    uploadArea.querySelector('.remove-btn').addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        removeFile(0);
+                    });
+                };
+                reader.readAsDataURL(selectedFiles[0]);
+            }
+            updateConvertButton();
+        });
+        
+        document.getElementById('convertForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (selectedFiles.length === 0) return;
+            
+            convertBtn.disabled = true;
+            convertBtn.innerHTML = 'Convert to spatial HEIC<span class="spinner"></span>';
+            errorMessage.textContent = '';
+            result.style.display = 'none';
+            
+            const params = new URLSearchParams();
+            const typeValue = document.getElementById('type').value;
+            const isAnaglyph = typeValue === 'anaglyph';
+            const baselineValue = document.getElementById('baseline').value;
+            const fovValue = document.getElementById('fov').value;
+            const disparityValue = document.getElementById('disparity').value;
+            
+            if (typeValue) params.set('type', typeValue);
+            if (baselineValue) params.set('baseline', baselineValue);
+            if (fovValue) params.set('fov', fovValue);
+            if (disparityValue) params.set('disparity', disparityValue);
+            
+            try {
+                // Always use multipart form data
+                const formData = new FormData();
+                
+                if ((typeValue === 'pair' || typeValue === 'rgbd') && selectedFiles.length === 2) {
+                    // pair: left/right eyes; rgbd: color/depth
+                    formData.append('left', selectedFiles[0]);
+                    formData.append('right', selectedFiles[1]);
+                } else {
+                    formData.append('stereo', selectedFiles[0]);
+                }
+                
+                if (typeValue) formData.append('type', typeValue);
+                if (baselineValue) formData.append('baseline', baselineValue);
+                if (fovValue) formData.append('fov', fovValue);
+                if (disparityValue) formData.append('disparity', disparityValue);
+                if (document.getElementById('half').checked) formData.append('half', '1');
+                if (isAnaglyph) {
+                    formData.append('colors', document.getElementById('anaglyphVariant').value);
+                    formData.append('greyscale', document.getElementById('greyscale').checked ? '1' : '0');
+                }
+                if (typeValue === 'rgbd') {
+                    const depth = document.getElementById('depth').value;
+                    if (depth !== 'auto') formData.append('depth', depth);
+                }
+                if (typeValue === 'autostereogram') {
+                    const vergence = document.getElementById('vergence').value;
+                    if (vergence !== 'divergent') formData.append('vergence', vergence);
+                    const period = document.getElementById('period').value;
+                    if (period) formData.append('period', period);
+                }
+                
+                const response = await fetch('/convert', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                if (!response.ok) {
+                    const error = await response.text();
+                    throw new Error(error || `Error ${response.status}`);
+                }
+                
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                
+                resultImage.src = url;
+                result.style.display = 'block';
+                
+                downloadBtn.onclick = () => {
+                    const a = document.createElement('a');
+                    a.href = url;
+                    const baseName = selectedFiles[0].name.replace(/\.[^/.]+$/, '');
+                    a.download = baseName + '_spatial.heic';
+                    a.click();
+                };
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                convertBtn.disabled = false;
+                convertBtn.innerHTML = 'Convert to spatial HEIC';
+            }
+        });
+        
+        
+        function showError(message) {
+            try {
+                const parsed = JSON.parse(message);
+                if (parsed.error && parsed.error.message) {
+                    message = parsed.error.message;
+                }
+            } catch { }
+            errorMessage.textContent = message;
+        }
+        
+        // Update API example URLs to use current hostname
+        document.addEventListener('DOMContentLoaded', () => {
+            const currentHost = window.location.origin;
+            document.querySelectorAll('.api-url').forEach(code => {
+                code.textContent = code.textContent.replace(/http:\/\/localhost:8080/g, currentHost);
+            });
+        });
+    </script>
+</body>
+</html>

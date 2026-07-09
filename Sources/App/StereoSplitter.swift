@@ -1548,7 +1548,8 @@ struct StereoSplitter {
               let destination = CGImageDestinationCreateWithURL(url as CFURL, typeIdentifier, 1, nil) else {
             throw StereoError.couldNotCreateDestination
         }
-        CGImageDestinationAddImageFromSource(destination, source, index, nil)
+        let options: [CFString: Any] = [kCGImageDestinationPreserveGainMap: true]
+        CGImageDestinationAddImageFromSource(destination, source, index, options as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             throw StereoError.couldNotSaveImage
         }

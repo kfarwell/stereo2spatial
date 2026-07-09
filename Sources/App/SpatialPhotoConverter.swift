@@ -147,7 +147,8 @@ final class SpatialPhotoConverter {
                     kIIOCameraModel_ModelType: kIIOCameraModelType_SimplifiedPinhole
                 ]
             ],
-            kCGImagePropertyHasAlpha: false
+            kCGImagePropertyHasAlpha: false,
+            kCGImageDestinationPreserveGainMap: true
         ]
     }
 

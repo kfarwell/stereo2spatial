@@ -935,7 +935,9 @@ struct StereoSplitter {
         let grey = try greyscalePixels(of: image, width: aWidth, height: aHeight)
 
         // The base pattern period is the separation of the (dominant) background.
-        let scaledSeparation = eyeSeparation.map { max(8, Int((Double($0) * scale).rounded())) }
+        // Clamp before the Int conversion, else a huge period rounds to 2^63 and
+        // traps. The guard below rejects anything >= aWidth, so the cap is lossless.
+        let scaledSeparation = eyeSeparation.map { max(8, Int(min(Double($0) * scale, Double(aWidth)).rounded())) }
         let period = scaledSeparation ?? estimatePeriod(grey, width: aWidth, height: aHeight)
         guard period >= 8 && period < aWidth else {
             throw StereoError.couldNotRecoverDepth

@@ -80,8 +80,8 @@ struct ConvertController {
             throw HTTPError(.badRequest, message: "disparity must be >= -1 and <= 1")
         }
 
-        if let eyeSeparation = eyeSeparation, eyeSeparation < 8 {
-            throw HTTPError(.badRequest, message: "period must be >= 8")
+        if let eyeSeparation = eyeSeparation, !(8...100_000).contains(eyeSeparation) {
+            throw HTTPError(.badRequest, message: "period must be between 8 and 100000")
         }
 
         // Resolves a form 'type' value, accepting a bare colour name as anaglyph shorthand
@@ -151,8 +151,8 @@ struct ConvertController {
             }
             if let periodStr = form.period {
                 eyeSeparation = Int(periodStr)
-                if let eyeSeparation = eyeSeparation, eyeSeparation < 8 {
-                    throw HTTPError(.badRequest, message: "period must be >= 8")
+                if let eyeSeparation = eyeSeparation, !(8...100_000).contains(eyeSeparation) {
+                    throw HTTPError(.badRequest, message: "period must be between 8 and 100000")
                 }
             }
             if let vergenceStr = form.vergence, let parsed = StereoSplitter.Vergence(rawValue: vergenceStr) {

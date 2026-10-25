@@ -1271,11 +1271,15 @@ struct StereoSplitter {
         let guid = referencedGUID.flatMap { extendedChunks[$0] != nil ? $0 : nil } ?? extendedChunks.keys.first
 
         var extendedString = ""
-        if let guid, let chunks = extendedChunks[guid], let fullLength = extendedLengths[guid],
-           fullLength > 0, fullLength <= 512 * 1024 * 1024 {
-            var assembled = Data(count: fullLength)
+        if let guid, let chunks = extendedChunks[guid], let declaredLength = extendedLengths[guid],
+           declaredLength > 0, declaredLength <= 512 * 1024 * 1024 {
+            // Size to the chunk data delivered, not the declared length: a ~70KB
+            // upload could otherwise declare 512MB and force that allocation.
+            let dataEnd = chunks.reduce(0) { $1.0 >= 0 ? max($0, $1.0 + $1.1.count) : $0 }
+            let assembledLength = min(declaredLength, dataEnd)
+            var assembled = Data(count: assembledLength)
             for (offset, payload) in chunks {
-                guard offset >= 0, offset + payload.count <= fullLength else { continue }
+                guard offset >= 0, offset + payload.count <= assembledLength else { continue }
                 assembled.replaceSubrange(offset..<(offset + payload.count), with: payload)
             }
             extendedString = String(data: assembled, encoding: .utf8)

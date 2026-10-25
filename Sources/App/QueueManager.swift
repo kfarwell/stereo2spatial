@@ -159,13 +159,20 @@ actor QueueManager {
             }
 
             // Use provided baseline, or fall back to detected baseline, or default to 64.0
-            let finalBaseline = item.baseline ?? detectedBaseline ?? 64.0
+            let rawBaseline = item.baseline ?? detectedBaseline ?? 64.0
 
             // Use provided fov, or format metadata, or EXIF, or default to 90.0.
             // Calculate from the split left-eye image (not the original upload) so
             // side-by-side composites don't inflate the aspect-ratio term.
             let leftEyeData = (try? Data(contentsOf: leftURL)) ?? item.leftData
-            let finalFOV = item.fov ?? detectedFOV ?? FOVCalculator.calculateImageHorizontalFOV(leftEyeData) ?? 90.0
+            let rawFOV = item.fov ?? detectedFOV ?? FOVCalculator.calculateImageHorizontalFOV(leftEyeData) ?? 90.0
+
+            // Clamp to finite, in-range values: form overrides and metadata-derived
+            // values skip the query validation, and a non-finite or huge value traps
+            // the Int() conversions in SpatialPhotoConverter.
+            let finalBaseline = rawBaseline.isFinite ? min(max(rawBaseline, 0), 2000) : 64.0
+            let finalFOV = (rawFOV.isFinite && rawFOV > 0 && rawFOV < 180) ? rawFOV : 90.0
+            let finalDisparity = item.disparity.isFinite ? min(max(item.disparity, -1), 1) : 0.02
 
             let converter = SpatialPhotoConverter(
                 leftImageURL: leftURL,
@@ -173,14 +180,14 @@ actor QueueManager {
                 outputImageURL: outputURL,
                 baselineInMillimeters: finalBaseline,
                 horizontalFOV: finalFOV,
-                disparityAdjustment: item.disparity,
+                disparityAdjustment: finalDisparity,
                 stripMetadata: item.stripMetadata
             )
 
             try converter.convert()
             let spatialData = try Data(contentsOf: outputURL)
 
-            logger.info("Successfully processed \(item.id) (baseline: \(finalBaseline)mm, fov: \(finalFOV)°, disparity: \(item.disparity))")
+            logger.info("Successfully processed \(item.id) (baseline: \(finalBaseline)mm, fov: \(finalFOV)°, disparity: \(finalDisparity))")
             item.continuation.resume(returning: spatialData)
         } catch {
             logger.error("Failed to process \(item.id): \(error)")

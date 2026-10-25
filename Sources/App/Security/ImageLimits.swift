@@ -25,12 +25,24 @@ enum ImageLimits {
               let height = properties[kCGImagePropertyPixelHeight] as? Int else {
             return nil
         }
-        return width * height
+        // Crafted headers can report dimensions whose product overflows Int.
+        let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
+        return overflow ? Int.max : pixels
     }
 
     /// Throws if the image's primary dimensions exceed `maxPixels`.
     static func ensureWithinLimit(_ data: Data) throws {
         if let pixels = primaryPixelCount(of: data), pixels > maxPixels {
+            throw ImageLimitError.tooLarge
+        }
+    }
+
+    /// Throws if `width * height` exceeds `maxPixels` (or overflows). Bounds
+    /// pixel-buffer allocations for images that skip the primary-upload check:
+    /// embedded XMP payloads, container members, GIF frames.
+    static func ensureWithinLimit(width: Int, height: Int) throws {
+        let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
+        if overflow || pixels > maxPixels {
             throw ImageLimitError.tooLarge
         }
     }

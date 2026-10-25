@@ -762,6 +762,7 @@ struct StereoSplitter {
     /// at the color image's dimensions. Pass nil for whiteIsNear to infer the
     /// depth polarity from the image composition.
     private static func nearnessMap(from depthImage: CGImage, width: Int, height: Int, whiteIsNear: Bool?) throws -> [Float] {
+        try ImageLimits.ensureWithinLimit(width: width, height: height)
         var gray = [UInt8](repeating: 0, count: width * height)
         guard let context = CGContext(
             data: &gray,
@@ -1149,6 +1150,7 @@ struct StereoSplitter {
     private static func greyscalePixels(of image: CGImage, width: Int? = nil, height: Int? = nil) throws -> [Float] {
         let width = width ?? image.width
         let height = height ?? image.height
+        try ImageLimits.ensureWithinLimit(width: width, height: height)
         var grey = [UInt8](repeating: 0, count: width * height)
         guard let context = CGContext(
             data: &grey,
@@ -1446,6 +1448,7 @@ struct StereoSplitter {
 
     /// Renders an image into an RGBA8 buffer
     private static func rgbaPixels(of image: CGImage) throws -> [UInt8] {
+        try ImageLimits.ensureWithinLimit(width: image.width, height: image.height)
         var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
         guard let context = CGContext(
             data: &pixels,

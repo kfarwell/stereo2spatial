@@ -422,11 +422,14 @@ struct StereoSplitter {
             
             if tagID == 0xB002 { // MPEntry
                 let byteCount = readUInt32(from: mpoData, at: tagOffset + 4, littleEndian: isLittleEndian)
-                let entryCount = byteCount / 16  // Each MP Entry is 16 bytes
                 let valueOffset = Int(readUInt32(from: mpoData, at: tagOffset + 8, littleEndian: isLittleEndian))
                 let mpEntryDataOffset = headerOffset + valueOffset
-                
-                for j in 0..<Int(entryCount) {
+                // Bound by the entry bytes present, not the declared count:
+                // `byteCount/16` can reach ~268M and spin the serial queue for hours.
+                let availableEntries = max(0, (mpoData.count - mpEntryDataOffset) / 16)
+                let entryCount = min(Int(byteCount / 16), availableEntries)
+
+                for j in 0..<entryCount {
                     let entryOffset = mpEntryDataOffset + (j * 16)
 
                     let imageAttribute = readUInt32(from: mpoData, at: entryOffset, littleEndian: isLittleEndian)

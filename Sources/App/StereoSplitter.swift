@@ -492,6 +492,9 @@ struct StereoSplitter {
     private static func parseDisparityInfo(from imageData: Data, isLittleEndian: Bool) -> (UInt32?, UInt32?, Double?) {
         let mpfIdentifier = Data([0x4D, 0x50, 0x46, 0x00])
 
+        // Below the 8-byte window, `count - 8` underflows the `0..<` range.
+        guard imageData.count > 8 else { return (nil, nil, nil) }
+
         for i in 0..<imageData.count - 8 {
             if imageData[i] == 0xFF && imageData[i+1] == 0xE2 {
                 if i + 8 < imageData.count {
